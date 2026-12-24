@@ -1,10 +1,10 @@
-name = "world-events-bot"
+name = "worldeventsbot"
 main = "worker.js"
-compatibility_date = "2026-12-24"
-
-[triggers]
-crons = ["*/1 * * * *"]
+compatibility_date = "2025-01-01"
 
 [[kv_namespaces]]
 binding = "NEWS_KV"
-id = "YOUR_KV_NAMESPACE_ID"
+id = "838957f060144ac69190f6b8540a0bf3"
+
+[observability]
+enabled = true
