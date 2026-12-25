@@ -1,4 +1,3 @@
-
 const BOT_API = "https://tapi.bale.ai/bot";
 const CHANNEL_ID = "@WORLDEVENTS";
 
@@ -10,7 +9,6 @@ const STATE_KEY = "WORLD_EVENTS_NEWS_STATE";
 const MAX_QUEUE = 500;
 const MAX_SEEN = 10000;
 
-// منابع خبری
 const NEWS_SOURCES = [
   ["ایرنا", "https://www.irna.ir/rss"],
   ["ایسنا", "https://www.isna.ir/rss"],
@@ -45,71 +43,39 @@ const NEWS_SOURCES = [
   ["بورس نیوز", "https://www.boursenews.ir/fa/rss/allnews"]
 ];
 
-// دکمه‌های فعلی زیر خبر؛ بدون تغییر
 function newsChannelKeyboard() {
   return {
     inline_keyboard: [
       [
-        {
-          text: "🌐 وب‌سایت\nرسمی",
-          url: WEBSITE_LINK,
-          style: "primary"
-        },
-        {
-          text: "📢 عضویت در\nکانال",
-          url: CHANNEL_LINK,
-          style: "success"
-        }
+        { text: "🌐 وب‌سایت\nرسمی", url: WEBSITE_LINK, style: "primary" },
+        { text: "📢 عضویت در\nکانال", url: CHANNEL_LINK, style: "success" }
       ],
       [
-        {
-          text: "💬 گفت‌وگو درباره این خبر",
-          url: DISCUSSION_LINK,
-          style: "danger"
-        }
+        { text: "💬 گفت‌وگو درباره این خبر", url: DISCUSSION_LINK, style: "danger" }
       ]
     ]
   };
 }
 
-// ارتباط با API بله
 async function callBale(env, method, data) {
-  if (!env.BOT_TOKEN) {
-    throw new Error("BOT_TOKEN تنظیم نشده است.");
-  }
-
-  const response = await fetch(
-    `${BOT_API}${env.BOT_TOKEN}/${method}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(data)
-    }
-  );
-
+  if (!env.BOT_TOKEN) throw new Error("BOT_TOKEN تنظیم نشده است.");
+  const response = await fetch(`${BOT_API}${env.BOT_TOKEN}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data)
+  });
   const result = await response.json();
-
   if (!response.ok || result.ok === false) {
-    throw new Error(
-      `Bale API ${method}: ${JSON.stringify(result)}`
-    );
+    throw new Error(`Bale API ${method}: ${JSON.stringify(result)}`);
   }
-
   return result;
 }
 
-// تبدیل HTML entities
 function decodeHtml(value) {
   return String(value || "")
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, "$1")
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) =>
-      String.fromCodePoint(parseInt(n, 16))
-    )
-    .replace(/&#(\d+);/g, (_, n) =>
-      String.fromCodePoint(parseInt(n, 10))
-    )
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(parseInt(n, 10)))
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
@@ -118,7 +84,6 @@ function decodeHtml(value) {
     .replace(/&apos;/gi, "'");
 }
 
-// پاک‌سازی متن
 function cleanText(value) {
   return decodeHtml(value)
     .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
@@ -129,123 +94,75 @@ function cleanText(value) {
     .trim();
 }
 
-// استخراج تگ XML
 function getTag(xml, tag) {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-  const regex = new RegExp(
-    `<(?:[\\w.-]+:)?${escaped}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?${escaped}\\s*>`,
-    "i"
-  );
-
+  const regex = new RegExp(`<(?:[\\w.-]+:)?${escaped}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?${escaped}\\s*>`, "i");
   const match = xml.match(regex);
   return match ? match[1] : "";
 }
 
-// استخراج لینک Atom
 function getAtomLink(xml) {
-  const match = xml.match(
-    /<(?:[\w.-]+:)?link\b[^>]*href=["']([^"']+)["'][^>]*\/?>/i
-  );
-
+  const match = xml.match(/<(?:[\w.-]+:)?link\b[^>]*href=["']([^"']+)["'][^>]*\/?>/i);
   return match ? decodeHtml(match[1]) : "";
 }
 
-// هش لینک خبر
 async function makeHash(value) {
   const bytes = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
-
-  return [...new Uint8Array(digest)]
-    .map(x => x.toString(16).padStart(2, "0"))
-    .join("");
+  return [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
 
-// دریافت RSS
 async function readFeed(source, url) {
-  const response = await fetch(url, {
-    headers: {
-      "User-Agent": "Mozilla/5.0 WORLD-EVENTS-News-Bot"
-    },
-    signal: AbortSignal.timeout(12000)
-  });
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-
-  const xml = await response.text();
-
-  let entries = [
-    ...xml.matchAll(/<item\b[\s\S]*?<\/item>/gi)
-  ].map(x => x[0]);
-
-  if (!entries.length) {
-    entries = [
-      ...xml.matchAll(/<entry\b[\s\S]*?<\/entry>/gi)
-    ].map(x => x[0]);
-  }
-
-  const result = [];
-
-  for (const entry of entries.slice(0, 60)) {
-    const title = cleanText(getTag(entry, "title"));
-
-    let link = cleanText(getTag(entry, "link"));
-
-    if (!link) {
-      link = getAtomLink(entry);
-    }
-
-    const description = cleanText(
-      getTag(entry, "description") ||
-      getTag(entry, "summary") ||
-      getTag(entry, "content")
-    );
-
-    if (!title || !link) continue;
-
-    if (!/[\u0600-\u06FF]/.test(title)) continue;
-
-    result.push({
-      title: title.slice(0, 250),
-      description: description.slice(0, 450),
-      link,
-      source,
-      key: await makeHash(link)
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(url, {
+      headers: { "User-Agent": "Mozilla/5.0 WORLD-EVENTS-News-Bot" },
+      signal: controller.signal
     });
+    clearTimeout(timer);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const xml = await response.text();
+    let entries = [...xml.matchAll(/<item\b[\s\S]*?<\/item>/gi)].map(x => x[0]);
+    if (!entries.length) {
+      entries = [...xml.matchAll(/<entry\b[\s\S]*?<\/entry>/gi)].map(x => x[0]);
+    }
+    const result = [];
+    for (const entry of entries.slice(0, 60)) {
+      const title = cleanText(getTag(entry, "title"));
+      let link = cleanText(getTag(entry, "link"));
+      if (!link) link = getAtomLink(entry);
+      const description = cleanText(
+        getTag(entry, "description") || getTag(entry, "summary") || getTag(entry, "content")
+      );
+      if (!title || !link) continue;
+      if (!/[\u0600-\u06FF]/.test(title)) continue;
+      result.push({
+        title: title.slice(0, 250),
+        description: description.slice(0, 450),
+        link,
+        source,
+        key: await makeHash(link)
+      });
+    }
+    return result;
+  } catch (e) {
+    clearTimeout(timer);
+    throw e;
   }
-
-  return result;
 }
 
-// ساخت متن یکسان برای تمام خبرها
 function makeNewsText(item) {
   const title = item.title.trim();
   let desc = item.description.trim();
-
-  desc = desc.replace(
-    /^[^،\n]{1,45}?\s*[-–—]\s*/,
-    ""
-  );
-
-  desc = desc.replace(
-    /منبع\s*:\s*[^\n]+/g,
-    ""
-  ).trim();
-
+  desc = desc.replace(/^[^،\n]{1,45}?\s*[-–—]\s*/, "");
+  desc = desc.replace(/منبع\s*:\s*[^\n]+/g, "").trim();
   let text = "📰 " + title;
-
-  if (desc && desc !== title) {
-    text += "\n\n" + desc;
-  }
-
+  if (desc && desc !== title) text += "\n\n" + desc;
   text += "\n\nرویداد های جهان\n@WORLDEVENTS";
-
   return text;
 }
 
-// انتشار همه خبرها بدون دسته‌بندی
 async function publishChannelNews(env, item) {
   return callBale(env, "sendMessage", {
     chat_id: CHANNEL_ID,
@@ -254,122 +171,76 @@ async function publishChannelNews(env, item) {
   });
 }
 
-// بارگذاری وضعیت
 async function loadState(env) {
   const data = await env.NEWS_KV.get(STATE_KEY, "json");
-
   return {
     queue: Array.isArray(data?.queue) ? data.queue : [],
     seen: Array.isArray(data?.seen) ? data.seen : []
   };
 }
 
-// ذخیره وضعیت
 async function saveState(env, state) {
   state.queue = state.queue.slice(-MAX_QUEUE);
   state.seen = state.seen.slice(-MAX_SEEN);
-
-  await env.NEWS_KV.put(
-    STATE_KEY,
-    JSON.stringify(state)
-  );
+  await env.NEWS_KV.put(STATE_KEY, JSON.stringify(state));
 }
 
-// اجرای دریافت و انتشار
 async function runNewsWorker(env) {
-  if (!env.NEWS_KV) {
-    throw new Error("Binding به نام NEWS_KV تنظیم نشده است.");
-  }
-
+  if (!env.NEWS_KV) throw new Error("Binding به نام NEWS_KV تنظیم نشده است.");
   const state = await loadState(env);
-
   const seenSet = new Set(state.seen);
-  const queuedSet = new Set(
-    state.queue.map(item => item.key)
-  );
-
+  const queuedSet = new Set(state.queue.map(item => item.key));
   const results = await Promise.allSettled(
-    NEWS_SOURCES.map(([source, url]) =>
-      readFeed(source, url)
-    )
+    NEWS_SOURCES.map(([source, url]) => readFeed(source, url))
   );
-
   let added = 0;
-
   for (let i = 0; i < results.length; i++) {
     const result = results[i];
     const source = NEWS_SOURCES[i][0];
-
     if (result.status === "rejected") {
-      console.log(
-        "FEED ERROR:",
-        source,
-        String(result.reason).slice(0, 150)
-      );
+      console.log("FEED ERROR:", source, String(result.reason).slice(0, 150));
       continue;
     }
-
     for (const item of result.value) {
-      if (
-        seenSet.has(item.key) ||
-        queuedSet.has(item.key)
-      ) {
-        continue;
-      }
-
+      if (seenSet.has(item.key) || queuedSet.has(item.key)) continue;
       state.queue.push(item);
       queuedSet.add(item.key);
       added++;
     }
   }
-
   state.queue = state.queue.slice(-MAX_QUEUE);
-
   console.log("NEW NEWS:", added);
   console.log("QUEUE SIZE:", state.queue.length);
-
-  // حداکثر یک خبر در هر اجرای زمان‌بندی
   if (state.queue.length > 0) {
     const item = state.queue[0];
-
     try {
       await publishChannelNews(env, item);
-
       state.queue.shift();
       state.seen.push(item.key);
-
-      console.log(
-        "PUBLISHED:",
-        item.title.slice(0, 100)
-      );
+      console.log("PUBLISHED:", item.title.slice(0, 100));
     } catch (error) {
-      console.log(
-        "PUBLISH ERROR:",
-        String(error).slice(0, 200)
-      );
+      console.log("PUBLISH ERROR:", String(error).slice(0, 200));
     }
   }
-
   await saveState(env, state);
 }
 
-// Cloudflare Worker
 export default {
-  async fetch(request) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
-
     if (url.pathname === "/") {
-      return new Response(
-        "WORLD EVENTS NEWS WORKER IS ACTIVE",
-        { status: 200 }
-      );
+      return new Response("WORLD EVENTS NEWS WORKER IS ACTIVE", { status: 200 });
     }
-
-    return new Response("Not Found", {
-      status: 404
-    });
+    if (url.pathname === "/run") {
+      try {
+        await runNewsWorker(env);
+        return new Response("RUN OK", { status: 200 });
+      } catch (e) {
+        return new Response("RUN ERROR: " + String(e), { status: 500 });
+      }
+    }
+    return new Response("Not Found", { status: 404 });
   },
-
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(runNewsWorker(env));
   }
