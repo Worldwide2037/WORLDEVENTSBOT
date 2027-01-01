@@ -187,20 +187,32 @@ async function saveState(env, state) {
 
 async function runNewsWorker(env) {
   if (!env.NEWS_KV) throw new Error("Binding به نام NEWS_KV تنظیم نشده است.");
+  if (!env.BOT_TOKEN) throw new Error("Secret با نام BOT_TOKEN تنظیم نشده است.");
+
+  const startedAt = Date.now();
   const state = await loadState(env);
   const seenSet = new Set(state.seen);
   const queuedSet = new Set(state.queue.map(item => item.key));
   const results = await Promise.allSettled(
     NEWS_SOURCES.map(([source, url]) => readFeed(source, url))
   );
+
   let added = 0;
+  let successfulFeeds = 0;
+  const feedErrors = [];
+
   for (let i = 0; i < results.length; i++) {
     const result = results[i];
     const source = NEWS_SOURCES[i][0];
+
     if (result.status === "rejected") {
-      console.log("FEED ERROR:", source, String(result.reason).slice(0, 150));
+      const message = String(result.reason).slice(0, 180);
+      feedErrors.push({ source, error: message });
+      console.error("FEED ERROR:", source, message);
       continue;
     }
+
+    successfulFeeds++;
     for (const item of result.value) {
       if (seenSet.has(item.key) || queuedSet.has(item.key)) continue;
       state.queue.push(item);
@@ -208,40 +220,81 @@ async function runNewsWorker(env) {
       added++;
     }
   }
+
   state.queue = state.queue.slice(-MAX_QUEUE);
-  console.log("NEW NEWS:", added);
-  console.log("QUEUE SIZE:", state.queue.length);
+  let published = false;
+  let publishedTitle = null;
+
   if (state.queue.length > 0) {
     const item = state.queue[0];
     try {
       await publishChannelNews(env, item);
       state.queue.shift();
       state.seen.push(item.key);
-      console.log("PUBLISHED:", item.title.slice(0, 100));
+      published = true;
+      publishedTitle = item.title.slice(0, 120);
+      console.log("PUBLISHED:", publishedTitle);
     } catch (error) {
-      console.log("PUBLISH ERROR:", String(error).slice(0, 200));
+      const message = String(error).slice(0, 240);
+      console.error("PUBLISH ERROR:", message);
+      await saveState(env, state);
+      throw new Error("ارسال خبر به کانال ناموفق بود: " + message);
     }
   }
+
   await saveState(env, state);
+
+  const report = {
+    ok: true,
+    feedsTotal: NEWS_SOURCES.length,
+    feedsSuccessful: successfulFeeds,
+    feedsFailed: feedErrors.length,
+    newItemsQueued: added,
+    queueRemaining: state.queue.length,
+    published,
+    publishedTitle,
+    durationMs: Date.now() - startedAt,
+    feedErrors: feedErrors.slice(0, 10)
+  };
+
+  console.log("RUN REPORT:", JSON.stringify(report));
+  return report;
 }
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname === "/") {
-      return new Response("WORLD EVENTS NEWS WORKER IS ACTIVE", { status: 200 });
+
+    if (url.pathname === "/" || url.pathname === "/health") {
+      return Response.json({
+        ok: true,
+        service: "WORLD EVENTS NEWS WORKER",
+        status: "active",
+        channel: CHANNEL_ID
+      });
     }
+
     if (url.pathname === "/run") {
       try {
-        await runNewsWorker(env);
-        return new Response("RUN OK", { status: 200 });
-      } catch (e) {
-        return new Response("RUN ERROR: " + String(e), { status: 500 });
+        const report = await runNewsWorker(env);
+        return Response.json(report, { status: 200 });
+      } catch (error) {
+        console.error("MANUAL RUN FAILED:", String(error));
+        return Response.json({
+          ok: false,
+          error: String(error).slice(0, 300)
+        }, { status: 500 });
       }
     }
+
     return new Response("Not Found", { status: 404 });
   },
+
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runNewsWorker(env));
+    ctx.waitUntil(
+      runNewsWorker(env).catch(error => {
+        console.error("SCHEDULED RUN FAILED:", String(error));
+      })
+    );
   }
 };
