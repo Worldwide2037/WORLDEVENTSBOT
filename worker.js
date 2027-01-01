@@ -16,7 +16,7 @@ const NEWS_SOURCES = [
   ["ایلنا", "https://www.ilna.ir/feeds/"],
   ["باشگاه خبرنگاران جوان", "https://www.yjc.ir/fa/rss/allnews"],
   ["خبرآنلاین", "https://www.khabaronline.ir/rss"],
-  ["تابناک", "https://tabnak.ir/rss/"],
+  ["تابناک", "https://www.tabnak.ir/fa/rss/allnews"],
   ["همشهری آنلاین", "https://www.hamshahrionline.ir/rss"],
   ["انتخاب", "https://www.entekhab.ir/fa/rss/allnews"],
   ["عصر ایران", "https://www.asriran.com/fa/rss/allnews"],
@@ -32,13 +32,12 @@ const NEWS_SOURCES = [
   ["اقتصاد آنلاین", "https://www.eghtesadonline.com/fa/updates/allnews"],
   ["اقتصادنیوز", "https://www.eghtesadnews.com/feeds/"],
   ["بی‌بی‌سی فارسی", "https://feeds.bbci.co.uk/persian/rss.xml"],
-  ["دویچه‌وله فارسی", "https://rss.dw.com/rdf/rss-fa-all"],
-  ["تسنیم", "https://www.tasnimnews.ir/fa/rss/feed/0/0/8/1/TopStories"],
+  ["دویچه‌وله فارسی", "https://rss.dw.com/syndication/feeds/dwworld.per.xml"],
+  ["تسنیم", "https://www.tasnimnews.com/fa/rss/feed/0/8/0/%D9%85%D9%87%D9%85%D8%AA%D8%B1%DB%8C%D9%86-%D8%A7%D8%AE%D8%A8%D8%A7%D8%B1-%D8%AA%D8%B3%D9%86%DB%8C%D9%85"],
   ["مشرق نیوز", "https://www.mashreghnews.ir/rss"],
   ["شفاف‌نیوز", "https://fa.shafaqna.com/feed/"],
   ["دیجیاتو", "https://digiato.com/feed"],
   ["تکراتو", "https://techrato.com/feed/"],
-  ["رکنا", "https://www.rokna.net/rss"],
   ["رویداد۲۴", "https://www.rouydad24.ir/fa/rss/allnews"],
   ["بورس نیوز", "https://www.boursenews.ir/fa/rss/allnews"]
 ];
@@ -117,12 +116,19 @@ async function readFeed(source, url) {
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
     const response = await fetch(url, {
-      headers: { "User-Agent": "Mozilla/5.0 WORLD-EVENTS-News-Bot" },
-      signal: controller.signal
+      headers: {
+        "User-Agent": "Mozilla/5.0 WORLD-EVENTS-News-Bot",
+        "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"
+      },
+      signal: controller.signal,
+      redirect: "follow"
     });
-    clearTimeout(timer);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const xml = await response.text();
+    clearTimeout(timer);
+    if (!/<(?:[\\w.-]+:)?(?:rss|feed|rdf|channel|item|entry)\\b/i.test(xml)) {
+      throw new Error("پاسخ منبع قالب RSS/Atom معتبر ندارد.");
+    }
     let entries = [...xml.matchAll(/<item\b[\s\S]*?<\/item>/gi)].map(x => x[0]);
     if (!entries.length) {
       entries = [...xml.matchAll(/<entry\b[\s\S]*?<\/entry>/gi)].map(x => x[0]);
@@ -200,6 +206,7 @@ async function runNewsWorker(env) {
   let added = 0;
   let successfulFeeds = 0;
   const feedErrors = [];
+  const feedStats = [];
 
   for (let i = 0; i < results.length; i++) {
     const result = results[i];
@@ -213,6 +220,7 @@ async function runNewsWorker(env) {
     }
 
     successfulFeeds++;
+    feedStats.push({ source, items: result.value.length });
     for (const item of result.value) {
       if (seenSet.has(item.key) || queuedSet.has(item.key)) continue;
       state.queue.push(item);
@@ -249,6 +257,8 @@ async function runNewsWorker(env) {
     feedsTotal: NEWS_SOURCES.length,
     feedsSuccessful: successfulFeeds,
     feedsFailed: feedErrors.length,
+    feedItems: feedStats.reduce((sum, feed) => sum + feed.items, 0),
+    feedStats: feedStats.slice(0, 12),
     newItemsQueued: added,
     queueRemaining: state.queue.length,
     published,
