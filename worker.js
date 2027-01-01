@@ -137,11 +137,12 @@ async function readFeed(source, url) {
     const result = [];
     for (const entry of entries.slice(0, 60)) {
       const title = cleanText(getTag(entry, "title"));
-      let link = decodeHtml(getTag(entry, "link")).replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/gi, "$1").trim();
-      if (!/^https?:\\/\\//i.test(link)) link = getAtomLink(entry);
+      let link = decodeHtml(getTag(entry, "link")).trim();
+      if (!/^https?:\/\//i.test(link)) link = getAtomLink(entry);
       if (!link) {
         const guid = decodeHtml(getTag(entry, "guid")).trim();
-        if (/^https?:\\/\\//i.test(guid)) link = guid;
+        if (/^https?:\/\//i.test(guid)) link = guid;
+      }
       }
       const description = cleanText(
         getTag(entry, "description") || getTag(entry, "summary") || getTag(entry, "content")
