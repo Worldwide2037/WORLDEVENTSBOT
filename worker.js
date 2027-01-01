@@ -143,7 +143,6 @@ async function readFeed(source, url) {
         const guid = decodeHtml(getTag(entry, "guid")).trim();
         if (/^https?:\/\//i.test(guid)) link = guid;
       }
-      }
       const description = cleanText(
         getTag(entry, "description") || getTag(entry, "summary") || getTag(entry, "content")
       );
