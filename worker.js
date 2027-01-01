@@ -235,25 +235,32 @@ async function runNewsWorker(env) {
   }
 
   state.queue = state.queue.slice(-MAX_QUEUE);
-  let published = false;
-  let publishedTitle = null;
+  const MAX_PUBLISH_PER_RUN = 2;
+  const PUBLISH_DELAY_MS = 1200;
+  const publishedTitles = [];
+  const publishErrors = [];
 
-  if (state.queue.length > 0) {
+  for (let i = 0; i < MAX_PUBLISH_PER_RUN && state.queue.length > 0; i++) {
     const item = state.queue[0];
     try {
       await publishChannelNews(env, item);
       state.queue.shift();
       state.seen.push(item.key);
-      published = true;
-      publishedTitle = item.title.slice(0, 120);
-      console.log("PUBLISHED:", publishedTitle);
+      publishedTitles.push(item.title.slice(0, 120));
+      console.log("PUBLISHED:", item.title.slice(0, 120));
+      if (i + 1 < MAX_PUBLISH_PER_RUN && state.queue.length > 0) {
+        await new Promise(resolve => setTimeout(resolve, PUBLISH_DELAY_MS));
+      }
     } catch (error) {
       const message = String(error).slice(0, 240);
+      publishErrors.push(message);
       console.error("PUBLISH ERROR:", message);
-      await saveState(env, state);
-      throw new Error("ارسال خبر به کانال ناموفق بود: " + message);
+      break;
     }
   }
+
+  const published = publishedTitles.length > 0;
+  const publishedTitle = publishedTitles[0] || null;
 
   await saveState(env, state);
 
@@ -267,7 +274,10 @@ async function runNewsWorker(env) {
     newItemsQueued: added,
     queueRemaining: state.queue.length,
     published,
+    publishedCount: publishedTitles.length,
+    publishedTitles,
     publishedTitle,
+    publishErrors,
     durationMs: Date.now() - startedAt,
     feedErrors: feedErrors.slice(0, 10)
   };
