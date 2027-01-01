@@ -10,8 +10,6 @@ const MAX_QUEUE = 500;
 const MAX_SEEN = 10000;
 
 const NEWS_SOURCES = [
-  ["گوگل نیوز فارسی", "https://news.google.com/rss?hl=fa&gl=IR&ceid=IR:fa"],
-  ["گوگل نیوز جهان", "https://news.google.com/rss?hl=fa&gl=US&ceid=US:fa"],
   ["ایرنا", "https://www.irna.ir/rss"],
   ["ایسنا", "https://www.isna.ir/rss"],
   ["مهر", "https://www.mehrnews.com/rss"],
@@ -139,11 +137,11 @@ async function readFeed(source, url) {
     const result = [];
     for (const entry of entries.slice(0, 60)) {
       const title = cleanText(getTag(entry, "title"));
-      let link = cleanText(getTag(entry, "link"));
-      if (!link) link = getAtomLink(entry);
+      let link = decodeHtml(getTag(entry, "link")).replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/gi, "$1").trim();
+      if (!/^https?:\\/\\//i.test(link)) link = getAtomLink(entry);
       if (!link) {
-        const guid = cleanText(getTag(entry, "guid"));
-        if (/^https?:\/\//i.test(guid)) link = guid;
+        const guid = decodeHtml(getTag(entry, "guid")).trim();
+        if (/^https?:\\/\\//i.test(guid)) link = guid;
       }
       const description = cleanText(
         getTag(entry, "description") || getTag(entry, "summary") || getTag(entry, "content")
