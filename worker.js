@@ -97,7 +97,7 @@ function cleanText(value) {
 
 function getTag(xml, tag) {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const regex = new RegExp(`<(?:[\\w.-]+:)?${escaped}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?${escaped}\\s*>`, "i");
+  const regex = new RegExp(`<(?:[\w.-]+:)?${escaped}\b[^>]*>([\s\\S]*?)<\\/(?:[\w.-]+:)?${escaped}\s*>`, "i");
   const match = xml.match(regex);
   return match ? match[1] : "";
 }
@@ -131,9 +131,9 @@ async function readFeed(source, url) {
     if (!/<(?:[\w.-]+:)?(?:rss|feed|rdf|channel|item|entry)\b/i.test(xml)) {
       throw new Error("پاسخ منبع قالب RSS/Atom معتبر ندارد.");
     }
-    let entries = [...xml.matchAll(/<(?:[\\w.-]+:)?item\\b[^>]*>[\\s\\S]*?<\\/(?:[\\w.-]+:)?item\\s*>/gi)].map(x => x[0]);
+    let entries = [...xml.matchAll(/<(?:[\w.-]+:)?item\b[^>]*>[\s\\S]*?<\\/(?:[\w.-]+:)?item\s*>/gi)].map(x => x[0]);
     if (!entries.length) {
-      entries = [...xml.matchAll(/<(?:[\\w.-]+:)?entry\\b[^>]*>[\\s\\S]*?<\\/(?:[\\w.-]+:)?entry\\s*>/gi)].map(x => x[0]);
+      entries = [...xml.matchAll(/<(?:[\w.-]+:)?entry\b[^>]*>[\s\\S]*?<\\/(?:[\w.-]+:)?entry\s*>/gi)].map(x => x[0]);
     }
     if (!entries.length) throw new Error("RSS پاسخ داد اما هیچ item/entry نداشت.");
     const result = [];
