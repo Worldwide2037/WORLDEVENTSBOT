@@ -95,7 +95,7 @@ function cleanText(value) {
 
 function getTag(xml, tag) {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const regex = new RegExp(`<(?:[\w.-]+:)?${escaped}\b[^>]*>([\s\\S]*?)<\\/(?:[\w.-]+:)?${escaped}\s*>`, "i");
+  const regex = new RegExp(`<(?:[\w.-]+:)?${escaped}\b[^>]*>([\\s\\S]*?)<\\/(?:[\w.-]+:)?${escaped}\s*>`, "i");
   const match = xml.match(regex);
   return match ? match[1] : "";
 }
