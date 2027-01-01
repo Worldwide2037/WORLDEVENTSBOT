@@ -126,7 +126,7 @@ async function readFeed(source, url) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const xml = await response.text();
     clearTimeout(timer);
-    if (!/<(?:[\\w.-]+:)?(?:rss|feed|rdf|channel|item|entry)\\b/i.test(xml)) {
+    if (!/<(?:[\w.-]+:)?(?:rss|feed|rdf|channel|item|entry)\b/i.test(xml)) {
       throw new Error("پاسخ منبع قالب RSS/Atom معتبر ندارد.");
     }
     let entries = [...xml.matchAll(/<item\b[\s\S]*?<\/item>/gi)].map(x => x[0]);
