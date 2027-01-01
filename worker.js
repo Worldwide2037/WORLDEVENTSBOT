@@ -10,6 +10,8 @@ const MAX_QUEUE = 500;
 const MAX_SEEN = 10000;
 
 const NEWS_SOURCES = [
+  ["گوگل نیوز فارسی", "https://news.google.com/rss?hl=fa&gl=IR&ceid=IR:fa"],
+  ["گوگل نیوز جهان", "https://news.google.com/rss?hl=fa&gl=US&ceid=US:fa"],
   ["ایرنا", "https://www.irna.ir/rss"],
   ["ایسنا", "https://www.isna.ir/rss"],
   ["مهر", "https://www.mehrnews.com/rss"],
@@ -129,15 +131,20 @@ async function readFeed(source, url) {
     if (!/<(?:[\w.-]+:)?(?:rss|feed|rdf|channel|item|entry)\b/i.test(xml)) {
       throw new Error("پاسخ منبع قالب RSS/Atom معتبر ندارد.");
     }
-    let entries = [...xml.matchAll(/<item\b[\s\S]*?<\/item>/gi)].map(x => x[0]);
+    let entries = [...xml.matchAll(/<(?:[\\w.-]+:)?item\\b[^>]*>[\\s\\S]*?<\\/(?:[\\w.-]+:)?item\\s*>/gi)].map(x => x[0]);
     if (!entries.length) {
-      entries = [...xml.matchAll(/<entry\b[\s\S]*?<\/entry>/gi)].map(x => x[0]);
+      entries = [...xml.matchAll(/<(?:[\\w.-]+:)?entry\\b[^>]*>[\\s\\S]*?<\\/(?:[\\w.-]+:)?entry\\s*>/gi)].map(x => x[0]);
     }
+    if (!entries.length) throw new Error("RSS پاسخ داد اما هیچ item/entry نداشت.");
     const result = [];
     for (const entry of entries.slice(0, 60)) {
       const title = cleanText(getTag(entry, "title"));
       let link = cleanText(getTag(entry, "link"));
       if (!link) link = getAtomLink(entry);
+      if (!link) {
+        const guid = cleanText(getTag(entry, "guid"));
+        if (/^https?:\\/\\//i.test(guid)) link = guid;
+      }
       const description = cleanText(
         getTag(entry, "description") || getTag(entry, "summary") || getTag(entry, "content")
       );
@@ -258,7 +265,7 @@ async function runNewsWorker(env) {
     feedsSuccessful: successfulFeeds,
     feedsFailed: feedErrors.length,
     feedItems: feedStats.reduce((sum, feed) => sum + feed.items, 0),
-    feedStats: feedStats.slice(0, 12),
+    feedStats,
     newItemsQueued: added,
     queueRemaining: state.queue.length,
     published,
